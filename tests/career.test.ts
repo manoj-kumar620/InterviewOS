@@ -64,6 +64,24 @@ test("an interview without choices uses the primary role", async () => {
   await assert.rejects(createInterview(db, "b", input, plan), /target role/);
 });
 
+test("saved questions are reused without the AI, and stand in when it is unavailable", async () => {
+  const chosen = { ...input, role: "Go Developer", skills: [skill("Go")], minutes: 10 as const };
+  const three = async (r: PlanRequest) => ({ rounds: r.rounds.map((kind) => ({ kind, questions: ["A?", "B?", "C?"].map((text) => ({ competency: "Communication" as const, easier: text, text, harder: text })) })) });
+  const down = async (): Promise<never> => { throw new Error("quota"); };
+  await createInterview(db, "a", chosen, three);
+  const again = await createInterview(db, "a", chosen, down);
+  assert.deepEqual((await findInterview(db, "a", again)).plan.rounds[0].questions.map((q) => q.text), ["A?", "B?", "C?"]);
+  // Too few for a longer interview: new ones are asked for, and saved ones are used if that fails.
+  const long = await createInterview(db, "a", { ...chosen, minutes: 60 }, down);
+  assert.equal((await findInterview(db, "a", long)).plan.rounds[0].questions.length, 3);
+  // Another user, another skill set or a request for new ones never gets them.
+  await assert.rejects(createInterview(db, "b", chosen, down), /could not be prepared/);
+  await assert.rejects(createInterview(db, "a", { ...chosen, skills: [skill("gRPC")] }, down), /could not be prepared/);
+  const made = asked.length;
+  await createInterview(db, "a", { ...chosen, freshQuestions: true }, plan);
+  assert.equal(asked.length, made + 1);
+});
+
 test("duration decides the number of questions", () => {
   assert.deepEqual([10, 20, 60].map((m) => questionsPerRound(m, 1)), [3, 7, 20]);
   assert.deepEqual([10, 60].map((m) => questionsPerRound(m, 4)), [1, 5]);

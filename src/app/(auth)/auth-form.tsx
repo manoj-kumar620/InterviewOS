@@ -38,6 +38,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   return (
     <>
       <h1 className="font-display text-3xl">{signUp ? "Create your account" : "Welcome back"}</h1>
+      <p className="mt-2 text-sm text-muted">{signUp ? "A minute to set up, then your first question." : "Sign in to continue your practice."}</p>
       {/* method=post keeps the password out of the URL if the form is sent before scripts load. */}
       <form method="post" className="mt-6 space-y-4" onSubmit={submit}>
         {signUp && <Field label="Full name" name="name" autoComplete="name" required maxLength={100} />}
@@ -45,11 +46,11 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         <Field label="Password" name="password" type="password" required minLength={8}
           autoComplete={signUp ? "new-password" : "current-password"} hint={signUp ? "At least 8 characters." : undefined} />
         <p role="alert" className="text-sm text-bad">{error}</p>
-        <Button type="submit" className="w-full" disabled={pending}>
+        <Button type="submit" className="min-h-12 w-full text-base" disabled={pending}>
           {pending ? "Please wait…" : signUp ? "Create account" : "Sign in"}
         </Button>
       </form>
-      <p className="mt-6 text-sm text-muted">
+      <p className="mt-6 border-t border-line pt-4 text-center text-sm text-muted">
         {signUp ? "Already registered? " : "New here? "}
         <Link href={signUp ? "/sign-in" : "/sign-up"} className="text-accent underline">{signUp ? "Sign in" : "Create an account"}</Link>
       </p>

@@ -163,7 +163,7 @@ export function Room({ id, title, language, rounds, initialTurns, initialFinishe
       {!online && <p role="alert" className="rounded-lg border border-bad px-3 py-2 text-sm text-bad">You are offline. Your progress is saved; continue when the connection returns.</p>}
 
       <main className="grid flex-1 gap-4 lg:grid-cols-[1.6fr_1fr]">
-        <section aria-label="Interview" className="flex flex-col items-center justify-between gap-6 rounded-2xl border border-line bg-surface p-6 text-center">
+        <section aria-label="Interview" className="flex min-w-0 flex-col items-center justify-between gap-6 rounded-2xl border border-line bg-surface p-6 text-center">
           <div>
             <div aria-hidden className={`mx-auto grid size-28 place-items-center rounded-full border-2 transition ${voice.speaking ? "border-accent bg-accent-soft" : "border-line"}`}>
               <div className="flex h-10 items-center gap-1.5">
@@ -227,7 +227,7 @@ export function Room({ id, title, language, rounds, initialTurns, initialFinishe
           </div>
         </section>
 
-        <section aria-labelledby="transcript" className="flex min-h-72 flex-col rounded-2xl border border-line bg-surface p-4">
+        <section aria-labelledby="transcript" className="flex min-h-72 min-w-0 flex-col rounded-2xl border border-line bg-surface p-4">
           <h2 id="transcript" className="font-display text-xl">Transcript</h2>
           <div ref={log} role="log" tabIndex={0} aria-label="Transcript" className="my-3 max-h-80 flex-1 space-y-3 overflow-y-auto">
             {(started ? turns : turns.slice(0, -1)).map((t) => (

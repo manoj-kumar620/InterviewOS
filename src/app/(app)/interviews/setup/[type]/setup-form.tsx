@@ -31,7 +31,7 @@ export function SetupForm({ type, language, experience, roles, catalog, hasResum
       body: JSON.stringify({
         type: round, language: data.get("language"), difficulty: data.get("difficulty"), focus: data.getAll("focus"),
         industry: choice.industry, role: choice.role, skills: choice.skills,
-        experience: data.get("experience"), minutes: Number(data.get("minutes")), personality: data.get("personality"), useResume: data.get("resume") === "on",
+        experience: data.get("experience"), minutes: Number(data.get("minutes")), personality: data.get("personality"), useResume: data.get("resume") === "on", freshQuestions: data.get("fresh") === "on",
       }),
     }).catch(() => null);
     const result = await response?.json().catch(() => null);
@@ -79,6 +79,10 @@ export function SetupForm({ type, language, experience, roles, catalog, hasResum
           </label>
         </div>
       </Card>
+      <label className="flex min-h-11 items-start gap-2 text-sm">
+        <input type="checkbox" name="fresh" className="mt-1 accent-(--accent)" />
+        <span>Make new questions (uses AI tokens)<span className="block text-muted">Otherwise questions you were asked before with the same role and settings are reused, when there are enough of them.</span></span>
+      </label>
       <p role="alert" className="text-sm text-bad">{error}</p>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>{pending ? "Preparing questions…" : "Enter interview room"}</Button>

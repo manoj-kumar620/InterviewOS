@@ -1,9 +1,11 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { difficulties, durations, interviewTypes, MAX_ANSWER_CHARS, MAX_FOLLOWUPS, personalities, questionsPerRound, roundKinds, type InterviewType, type Plan, type Shift, type Turn } from "../../lib/interview.ts";
+import { difficulties, durations, interviewTypes, MAX_ANSWER_CHARS, MAX_FOLLOWUPS, personalities, questionsPerRound, roundKinds, type InterviewType, type Shift, type Turn } from "../../lib/interview.ts";
 import { industrySchema, nameSchema, skillsSchema } from "../../lib/career.ts";
 import { experienceLevels, languages } from "../../lib/options.ts";
 import { createClient } from "../ai/client.ts";
+import { GeminiError } from "../ai/gemini.ts";
 import { generatePlan, streamReply } from "../ai/interviewer.ts";
 import { rememberCustom } from "../catalog.ts";
 import type { Db } from "../db/index.ts";
@@ -12,6 +14,7 @@ import { aiErrorMessage, AppError } from "../errors.ts";
 import { getProfile, getRoles } from "../profile.ts";
 import { spendQuota } from "../quota.ts";
 import { latestReadyResume } from "../resume/service.ts";
+import { planFrom, savedQuestions } from "./bank.ts";
 import { phrases, type Language } from "./phrases.ts";
 import { saveUsage } from "./usage.ts";
 
@@ -29,6 +32,8 @@ export const createInput = z
     minutes: z.literal(durations).optional(),
     personality: z.enum(personalities).default("Professional"),
     useResume: z.boolean().default(true),
+    // Saved questions cost no tokens, so new ones are only made when asked for or when too few are saved.
+    freshQuestions: z.boolean().default(false),
   })
   .strict();
 
@@ -77,14 +82,15 @@ export async function createInterview(db: Db, userId: string, request: z.input<t
     useResume: !!resume,
     resumeSummary: resume?.analysis?.summary.slice(0, 600) ?? "",
   };
-  await spendQuota(db, userId, "interview");
-
+  const perRound = input.minutes ? questionsPerRound(input.minutes, rounds.length) : type === "full" ? 2 : 4;
+  const saved = await savedQuestions(db, userId, { rounds, language: input.language, difficulty: input.difficulty, config });
   const usage = { input: 0, output: 0 };
-  let questions: Plan;
-  try {
+  let questions = input.freshQuestions ? null : planFrom(saved, perRound);
+  if (!questions) try {
+    await spendQuota(db, userId, "interview");
     questions = await plan({
       rounds,
-      questionsPerRound: input.minutes ? questionsPerRound(input.minutes, rounds.length) : type === "full" ? 2 : 4,
+      questionsPerRound: perRound,
       language: input.language,
       difficulty: input.difficulty,
       focus: type === "full" ? [] : focus,
@@ -98,7 +104,10 @@ export async function createInterview(db: Db, userId: string, request: z.input<t
     }, createClient(usage));
   } catch (error) {
     console.error("Interview plan failed:", error instanceof Error ? error.message : error);
-    throw new AppError(aiErrorMessage(error, "The questions could not be prepared. Please try again."), 502);
+    // Out of tokens or the provider is down: a shorter interview from saved questions beats none.
+    if (saved.every((r) => r.questions.length)) questions = { rounds: saved.map((r) => ({ kind: r.kind, questions: r.questions.slice(0, perRound) })) };
+    else if (error instanceof AppError) throw error;
+    else throw new AppError(aiErrorMessage(error, "The questions could not be prepared. Please try again."), 502);
   }
 
   const id = crypto.randomUUID();
@@ -112,6 +121,8 @@ export async function createInterview(db: Db, userId: string, request: z.input<t
 
 // Models are asked to put it on its own line, but some write the sentence right after it.
 const CONTROL = /^\s*(FOLLOWUP|NEXT (?:easier|same|harder))\b[\s:.\-]*(?=[^\s:.\-])/;
+
+const outOfTokens = (error: unknown) => (error instanceof GeminiError && error.kind === "busy") || error instanceof Anthropic.RateLimitError;
 
 export type AnswerEvent =
   | { delta: string }
@@ -170,8 +181,13 @@ export async function* answerTurn(db: Db, userId: string, id: string, input: z.i
     }
   } catch (error) {
     console.error("Interview reply failed:", error instanceof Error ? error.message : error);
-    await saveUsage(db, id, "replies", usage);
-    return yield { error: aiErrorMessage(error, "The interviewer did not respond. Your answer is kept, so send it again.") };
+    // With the token limit used up, carry on to the next planned question without the AI.
+    if (!outOfTokens(error)) {
+      await saveUsage(db, id, "replies", usage);
+      return yield { error: aiErrorMessage(error, "The interviewer did not respond. Your answer is kept, so send it again.") };
+    }
+    control = "NEXT same";
+    spoken = "";
   }
 
   await saveUsage(db, id, "replies", usage);

@@ -3,6 +3,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
+import { GeminiError } from "../src/server/ai/gemini.ts";
 import { generatePlan, streamReply, type PlanRequest, type ReplyRequest } from "../src/server/ai/interviewer.ts";
 import { createLocalDb, type Db } from "../src/server/db/index.ts";
 import { usageEvent, user } from "../src/server/db/schema.ts";
@@ -92,6 +93,13 @@ test("token usage is totalled per interview and only for its owner", async () =>
   assert.deepEqual(await usageByStep(db, id), [{ step: "replies", input: 6, output: 3 }]);
   assert.equal((await usageTotals(db, "a")).get(id), 9);
   assert.equal((await usageTotals(db, "c")).size, 0);
+});
+
+test("with the token limit used up, the interview carries on without a follow-up", async () => {
+  const id = await createInterview(db, "a", input, plan);
+  const limited = async function* (): AsyncGenerator<{ text: string }> { throw new GeminiError(429, "quota"); };
+  const result = await answer("a", id, 0, limited as ReturnType<typeof says>);
+  assert.deepEqual([result.turns.length, result.turns[2].followup, result.turns[2].question], [3, false, 1]);
 });
 
 test("another user cannot read, answer or delete an interview", async () => {
